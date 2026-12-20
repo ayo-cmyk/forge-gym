@@ -23,10 +23,10 @@ const S = (patterns: Pattern[] | null, muscles: Muscle[] | null, compound?: bool
 const TEMPLATES: Record<Exclude<Focus, 'auto'>, Slot[]> = {
   push: [S(['h_push'], ['chest'], true), S(['v_push'], ['shoulders'], true), S(['h_push', 'isolation'], ['chest']), S(['isolation'], ['shoulders']), S(null, ['triceps']), S(['isolation'], ['chest']), S(null, ['triceps'])],
   pull: [S(['v_pull'], ['back'], true), S(['h_pull'], ['back'], true), S(['isolation'], ['shoulders', 'back']), S(null, ['biceps']), S(['h_pull', 'v_pull'], ['back']), S(null, ['biceps']), S(['core'], ['core'])],
-  legs: [S(['squat'], ['quads'], true), S(['hinge'], ['hamstrings', 'glutes'], true), S(['lunge'], ['quads', 'glutes']), S(['isolation'], ['quads']), S(['isolation'], ['hamstrings']), S(null, ['calves']), S(['core'], ['core'])],
+  legs: [S(['squat'], ['quads'], true), S(['hinge'], ['hamstrings', 'glutes', 'back'], true), S(['squat', 'lunge'], ['quads', 'glutes']), S(['isolation'], ['quads']), S(['isolation'], ['hamstrings']), S(null, ['calves']), S(['core'], ['core'])],
   upper: [S(['h_push'], ['chest'], true), S(['h_pull', 'v_pull'], ['back'], true), S(['v_push'], ['shoulders'], true), S(['v_pull', 'h_pull'], ['back']), S(null, ['biceps']), S(null, ['triceps']), S(['isolation'], ['shoulders'])],
-  lower: [S(['squat'], ['quads'], true), S(['hinge'], ['hamstrings', 'glutes'], true), S(['lunge'], ['quads', 'glutes']), S(['isolation'], ['hamstrings']), S(null, ['calves']), S(['core'], ['core']), S(['isolation'], ['glutes', 'quads'])],
-  full: [S(['squat'], ['quads'], true), S(['h_push'], ['chest'], true), S(['h_pull', 'v_pull'], ['back'], true), S(['hinge'], ['hamstrings', 'glutes'], true), S(['v_push'], ['shoulders']), S(['core', 'carry'], ['core']), S(null, ['biceps', 'triceps'])]
+  lower: [S(['squat'], ['quads'], true), S(['hinge'], ['hamstrings', 'glutes', 'back'], true), S(['lunge'], ['quads', 'glutes']), S(['isolation'], ['hamstrings']), S(null, ['calves']), S(['core'], ['core']), S(['isolation'], ['glutes', 'quads'])],
+  full: [S(['squat'], ['quads'], true), S(['h_push'], ['chest'], true), S(['h_pull', 'v_pull'], ['back'], true), S(['hinge'], ['hamstrings', 'glutes', 'back'], true), S(['v_push'], ['shoulders']), S(['core', 'carry'], ['core']), S(null, ['biceps', 'triceps'])]
 };
 
 const FOCUS_MUSCLES: Record<Exclude<Focus, 'auto'>, Muscle[]> = {
@@ -134,7 +134,11 @@ export function generateSession(input: GenInput, history: Workout[], catalogue: 
     if (!cands.length) continue;
     const scored = cands.map(e => ({
       e,
-      s: Math.min(usage.get(e.id) ?? 0, 6) * 0.6 + (e.compound ? 0.8 : 0) - (recentlyUsed.has(e.id) ? 1.5 : 0) + (e.equipment === 'barbell' && input.goal === 'strength' ? 1 : 0) + rand() * 2.2
+      // lifts you already do win: progression needs repeat exposure, and their loads are known.
+      // Only accessories rotate between sessions of the same focus.
+      s: (usage.has(e.id) ? 4 : 0) + Math.min(usage.get(e.id) ?? 0, 6) * 0.3 + (e.compound ? 0.8 : 0)
+        - (recentlyUsed.has(e.id) && !slot.compound ? 1 : 0)
+        + (e.equipment === 'barbell' && input.goal === 'strength' ? 1 : 0) + (e.custom ? -0.5 : 0) + rand() * 1.5
     })).sort((a, b) => b.s - a.s);
     const ex = scored[0].e;
     const scheme = ex.compound && ex.pattern !== 'isolation' ? p.compound : p.isolation;

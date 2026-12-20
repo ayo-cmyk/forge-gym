@@ -32,14 +32,14 @@ export function increment(eq: Equipment, units: Settings['units']) {
   switch (eq) {
     case 'barbell': return 2.5;
     case 'dumbbell': return 2;
-    case 'kettlebell': return 4;
+    case 'kettlebell': return 2;
     default: return 2.5;
   }
 }
 
 /** Round a kg load to a loadable number in the user's units. */
 export function roundLoad(kg: number, eq: Equipment, units: Settings['units']) {
-  const step = units === 'lb' ? 5 : eq === 'dumbbell' ? 2 : eq === 'kettlebell' ? 4 : 2.5;
+  const step = units === 'lb' ? 5 : eq === 'dumbbell' || eq === 'kettlebell' ? 2 : 2.5;
   const v = toDisplay(kg, units);
   return fromDisplay(Math.max(step, Math.round(v / step) * step), units);
 }
