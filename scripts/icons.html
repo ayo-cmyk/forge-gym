@@ -1,0 +1,274 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/addons/": "/node_modules/three/examples/jsm/"
+} }
+</script>
+<style>html,body{margin:0;background:transparent}</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const PLATINUM = 0xe5e4e2;
+const RED = 0xe10600;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+
+const mPlat = () => new THREE.MeshPhysicalMaterial({ color: PLATINUM, metalness: 1, roughness: 0.22, clearcoat: 0.6, clearcoatRoughness: 0.15, envMapIntensity: 1.15 });
+const mBrushed = () => new THREE.MeshPhysicalMaterial({ color: 0xcfcecc, metalness: 1, roughness: 0.42, envMapIntensity: 1.0 });
+const mDark = () => new THREE.MeshPhysicalMaterial({ color: 0x2a2a2c, metalness: 0.9, roughness: 0.35, envMapIntensity: 0.9 });
+const mRed = () => new THREE.MeshPhysicalMaterial({ color: RED, metalness: 0.35, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.0 });
+
+function cyl(rt, rb, h, seg = 64, mat = mPlat()) {
+  return new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+}
+function torus(r, t, mat = mPlat(), arc = Math.PI * 2) {
+  return new THREE.Mesh(new THREE.TorusGeometry(r, t, 32, 96, arc), mat);
+}
+// A weight plate: lathe profile with rim, recessed face and hole
+function plate(R, thick, accent = true) {
+  const g = new THREE.Group();
+  const hole = R * 0.16, rim = R * 0.12, rec = thick * 0.28;
+  const pts = [
+    [hole, -thick / 2], [R - 0.02, -thick / 2], [R, -thick / 2 + 0.02], [R, thick / 2 - 0.02], [R - 0.02, thick / 2],
+    [R - rim, thick / 2], [R - rim - 0.03, thick / 2 - rec], [hole + rim * 0.9, thick / 2 - rec], [hole + rim * 0.6, thick / 2], [hole, thick / 2]
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  // mirror for back face recess
+  const back = [[hole, thick / 2], [hole, -thick / 2]].map(([x, y]) => new THREE.Vector2(x, y));
+  const lathe = new THREE.LatheGeometry([...pts, ...back], 128);
+  const m = new THREE.Mesh(lathe, mPlat());
+  m.rotation.x = Math.PI / 2;
+  g.add(m);
+  if (accent) {
+    const ring = torus((hole + rim * 0.9 + R - rim - 0.03) / 2, thick * 0.06, mRed());
+    ring.position.z = thick / 2 - rec + thick * 0.04;
+    g.add(ring);
+  }
+  return g;
+}
+function extrude(shape, depth, mat = mPlat(), bevel = 0.06) {
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 8, curveSegments: 48 });
+  geo.center();
+  return new THREE.Mesh(geo, mat);
+}
+
+const builders = {
+  barbell() {
+    const g = new THREE.Group();
+    const bar = cyl(0.07, 0.07, 4.2, 48, mBrushed()); bar.rotation.z = Math.PI / 2; g.add(bar);
+    for (const s of [-1, 1]) {
+      const p1 = plate(0.95, 0.22, false); p1.rotation.y = Math.PI / 2; p1.position.x = s * 1.35; g.add(p1);
+      const p2 = plate(0.7, 0.16, false); p2.rotation.y = Math.PI / 2; p2.position.x = s * 1.58; g.add(p2);
+      const col = cyl(0.14, 0.14, 0.12, 48, mRed()); col.rotation.z = Math.PI / 2; col.position.x = s * 1.74; g.add(col);
+      const sleeve = cyl(0.11, 0.11, 0.55, 48, mPlat()); sleeve.rotation.z = Math.PI / 2; sleeve.position.x = s * 1.95; g.add(sleeve);
+    }
+    g.rotation.set(0.35, -0.55, 0.12);
+    return { obj: g, dist: 6.2 };
+  },
+  dumbbell() {
+    const g = new THREE.Group();
+    const handle = cyl(0.13, 0.13, 1.5, 48, mBrushed()); handle.rotation.z = Math.PI / 2; g.add(handle);
+    const band = cyl(0.142, 0.142, 0.34, 48, mRed()); band.rotation.z = Math.PI / 2; g.add(band);
+    for (const s of [-1, 1]) {
+      const head = cyl(0.62, 0.62, 0.62, 6, mPlat()); head.rotation.z = Math.PI / 2; head.rotation.x = Math.PI / 6; head.position.x = s * 1.05; g.add(head);
+      const cap = cyl(0.5, 0.5, 0.06, 6, mBrushed()); cap.rotation.z = Math.PI / 2; cap.rotation.x = Math.PI / 6; cap.position.x = s * 1.38; g.add(cap);
+      const neck = cyl(0.2, 0.2, 0.1, 48, mPlat()); neck.rotation.z = Math.PI / 2; neck.position.x = s * 0.7; g.add(neck);
+    }
+    g.rotation.set(0.45, -0.6, 0.25);
+    return { obj: g, dist: 4.6 };
+  },
+  kettlebell() {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), mPlat()); body.scale.set(1, 0.92, 1); g.add(body);
+    const base = cyl(0.62, 0.62, 0.12, 64, mPlat()); base.position.y = -0.88; g.add(base);
+    const handle = torus(0.62, 0.13, mBrushed(), Math.PI); handle.position.y = 0.72; g.add(handle);
+    for (const s of [-1, 1]) { const post = cyl(0.13, 0.15, 0.4, 32, mBrushed()); post.position.set(s * 0.62, 0.62, 0); g.add(post); }
+    const ring = torus(0.86, 0.05, mRed()); ring.rotation.x = Math.PI / 2; ring.position.y = -0.18; ring.scale.set(1.12, 1.12, 1); g.add(ring);
+    g.rotation.set(0.2, -0.5, 0);
+    g.position.y = -0.1;
+    return { obj: g, dist: 4.5 };
+  },
+  plate() {
+    const g = plate(1.3, 0.32, true);
+    g.rotation.set(-0.35, -0.55, 0.1);
+    return { obj: g, dist: 4.3 };
+  },
+  cable() {
+    const g = new THREE.Group();
+    const wheel = cyl(0.85, 0.85, 0.26, 96, mPlat()); wheel.rotation.x = Math.PI / 2; g.add(wheel);
+    const groove = torus(0.85, 0.06, mDark()); g.add(groove);
+    const hub = cyl(0.22, 0.22, 0.36, 48, mRed()); hub.rotation.x = Math.PI / 2; g.add(hub);
+    const bracket = new THREE.Mesh(new RoundedBoxGeometry(0.3, 1.4, 0.5, 4, 0.08), mBrushed()); bracket.position.set(0, 0.6, -0.3); g.add(bracket);
+    const cable = cyl(0.04, 0.04, 1.6, 16, mDark()); cable.position.set(0.88, -0.8, 0); g.add(cable);
+    const dHandle = torus(0.34, 0.08, mBrushed()); dHandle.position.set(0.88, -1.85, 0); dHandle.scale.set(1, 0.8, 1); g.add(dHandle);
+    g.rotation.set(0.15, -0.6, 0);
+    g.position.set(-0.3, 0.45, 0);
+    return { obj: g, dist: 5.0 };
+  },
+  machine() {
+    const g = new THREE.Group();
+    for (let i = 0; i < 7; i++) {
+      const b = new THREE.Mesh(new RoundedBoxGeometry(1.8, 0.24, 0.9, 4, 0.05), i === 2 ? mBrushed() : mPlat());
+      b.position.y = -0.9 + i * 0.27; g.add(b);
+    }
+    const pin = cyl(0.05, 0.05, 1.2, 24, mRed()); pin.rotation.x = Math.PI / 2; pin.position.set(0, -0.9 + 2 * 0.27, 0.2); g.add(pin);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.11, 32, 16), mRed()); knob.position.set(0, -0.9 + 2 * 0.27, 0.8); g.add(knob);
+    for (const s of [-1, 1]) { const rod = cyl(0.05, 0.05, 2.6, 24, mBrushed()); rod.position.set(s * 0.6, -0.1, 0); g.add(rod); }
+    g.rotation.set(0.4, -0.65, 0);
+    return { obj: g, dist: 5.0 };
+  },
+  rings() {
+    const g = new THREE.Group();
+    for (const s of [-1, 1]) {
+      const r = torus(0.62, 0.1, mPlat()); r.position.set(s * 0.75, -0.6, 0); r.rotation.y = s * 0.35; g.add(r);
+      const strap = new THREE.Mesh(new RoundedBoxGeometry(0.16, 1.8, 0.05, 2, 0.02), mDark()); strap.position.set(s * 0.75, 1.0, 0); g.add(strap);
+      const buckle = new THREE.Mesh(new RoundedBoxGeometry(0.26, 0.16, 0.08, 2, 0.03), mRed()); buckle.position.set(s * 0.75, 0.35, 0.02); g.add(buckle);
+    }
+    g.rotation.set(0.15, -0.4, 0);
+    return { obj: g, dist: 4.8 };
+  },
+  stopwatch() {
+    const g = new THREE.Group();
+    const body = cyl(1, 1, 0.34, 96, mPlat()); body.rotation.x = Math.PI / 2; g.add(body);
+    const face = cyl(0.84, 0.84, 0.36, 96, mDark()); face.rotation.x = Math.PI / 2; g.add(face);
+    for (let i = 0; i < 12; i++) {
+      const t = new THREE.Mesh(new THREE.BoxGeometry(0.04, i % 3 === 0 ? 0.16 : 0.09, 0.02), mPlat());
+      const a = (i / 12) * Math.PI * 2; t.position.set(Math.sin(a) * 0.7, Math.cos(a) * 0.7, 0.19); t.rotation.z = -a; g.add(t);
+    }
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 0.03), mRed()); hand.position.set(0.2, 0.22, 0.2); hand.rotation.z = -0.75; g.add(hand);
+    const hub = cyl(0.08, 0.08, 0.4, 32, mRed()); hub.rotation.x = Math.PI / 2; g.add(hub);
+    const stem = cyl(0.1, 0.1, 0.25, 32, mPlat()); stem.position.y = 1.1; g.add(stem);
+    const crown = cyl(0.2, 0.2, 0.14, 32, mPlat()); crown.position.y = 1.28; g.add(crown);
+    const btn = cyl(0.08, 0.08, 0.2, 24, mBrushed()); btn.position.set(0.72, 0.85, 0); btn.rotation.z = -0.7; g.add(btn);
+    g.rotation.set(-0.15, -0.5, 0);
+    g.position.y = -0.1;
+    return { obj: g, dist: 4.2 };
+  },
+  bolt() {
+    const s = new THREE.Shape();
+    s.moveTo(0.25, 1.3); s.lineTo(-0.75, -0.1); s.lineTo(-0.05, -0.1); s.lineTo(-0.35, -1.3); s.lineTo(0.75, 0.2); s.lineTo(0.05, 0.2); s.closePath();
+    const g = new THREE.Group();
+    const m = extrude(s, 0.35, mPlat(), 0.07); g.add(m);
+    const core = extrude(s, 0.05, mRed(), 0.0); core.scale.set(0.55, 0.55, 1); core.position.z = 0.26; g.add(core);
+    g.rotation.set(0.1, -0.5, 0);
+    return { obj: g, dist: 3.9 };
+  },
+  progress() {
+    const g = new THREE.Group();
+    const hs = [0.8, 1.35, 2.0];
+    hs.forEach((h, i) => {
+      const b = new THREE.Mesh(new RoundedBoxGeometry(0.6, h, 0.6, 4, 0.07), i === 2 ? mPlat() : mBrushed());
+      b.position.set(-0.8 + i * 0.8, -1 + h / 2, 0); g.add(b);
+    });
+    const cap = new THREE.Mesh(new RoundedBoxGeometry(0.62, 0.16, 0.62, 4, 0.05), mRed()); cap.position.set(0.8, 1.06, 0); g.add(cap);
+    g.rotation.set(0.35, -0.6, 0);
+    return { obj: g, dist: 4.6 };
+  },
+  trophy() {
+    const g = new THREE.Group();
+    const prof = [[0, 0.95], [0.78, 0.95], [0.74, 0.6], [0.6, 0.2], [0.35, -0.05], [0.12, -0.2], [0.1, -0.55], [0.28, -0.75], [0.5, -0.8], [0.5, -0.95], [0, -0.95]]
+      .map(([x, y]) => new THREE.Vector2(x, y));
+    const cup = new THREE.Mesh(new THREE.LatheGeometry(prof, 96), mPlat()); g.add(cup);
+    for (const s of [-1, 1]) { const h = torus(0.3, 0.06, mBrushed(), Math.PI); h.rotation.z = s > 0 ? -Math.PI / 2 : Math.PI / 2; h.position.set(s * 0.72, 0.5, 0); g.add(h); }
+    const band = cyl(0.53, 0.53, 0.1, 64, mRed()); band.position.y = -0.82; g.add(band);
+    const base = new THREE.Mesh(new RoundedBoxGeometry(1.2, 0.3, 1.0, 4, 0.06), mDark()); base.position.y = -1.1; g.add(base);
+    g.rotation.set(0.18, -0.4, 0);
+    return { obj: g, dist: 4.4 };
+  },
+  flame() {
+    const s = new THREE.Shape();
+    s.moveTo(0, -1.2);
+    s.bezierCurveTo(0.9, -1.2, 1.05, -0.3, 0.75, 0.3);
+    s.bezierCurveTo(0.6, 0.6, 0.55, 0.8, 0.6, 1.0);
+    s.bezierCurveTo(0.2, 0.75, 0.05, 0.5, 0.05, 0.25);
+    s.bezierCurveTo(-0.05, 0.6, -0.15, 1.0, 0.05, 1.4);
+    s.bezierCurveTo(-0.6, 1.1, -0.95, 0.4, -0.95, -0.2);
+    s.bezierCurveTo(-0.95, -0.8, -0.55, -1.2, 0, -1.2);
+    const g = new THREE.Group();
+    g.add(extrude(s, 0.4, mPlat(), 0.08));
+    const inner = new THREE.Shape();
+    inner.moveTo(0, -0.9); inner.bezierCurveTo(0.5, -0.9, 0.55, -0.35, 0.35, 0.0); inner.bezierCurveTo(0.2, 0.25, 0.05, 0.4, 0.0, 0.55);
+    inner.bezierCurveTo(-0.35, 0.3, -0.5, -0.1, -0.5, -0.4); inner.bezierCurveTo(-0.5, -0.7, -0.3, -0.9, 0, -0.9);
+    const core = extrude(inner, 0.1, mRed(), 0.04); core.position.set(0, -0.25, 0.3); g.add(core);
+    g.rotation.set(0.05, -0.45, 0);
+    return { obj: g, dist: 4.1 };
+  },
+  profile() {
+    const g = new THREE.Group();
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.48, 64, 48), mPlat()); head.position.y = 0.62; g.add(head);
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 48, 0, Math.PI * 2, 0, Math.PI / 2), mPlat());
+    torso.scale.set(1.05, 0.95, 0.75); torso.position.y = -0.95; g.add(torso);
+    const ring = torus(1.05, 0.05, mRed()); ring.rotation.x = Math.PI / 2; ring.scale.set(1, 0.75, 1); ring.position.y = -0.95; g.add(ring);
+    g.rotation.set(0.2, -0.4, 0);
+    return { obj: g, dist: 4.3 };
+  },
+  library() {
+    const g = new THREE.Group();
+    const cols = [mPlat(), mBrushed(), mPlat()];
+    [0, 1, 2].forEach(i => {
+      const b = new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.32, 1.3, 4, 0.06), cols[i]);
+      b.position.set((i - 1) * 0.08, -0.5 + i * 0.36, 0); b.rotation.y = (i - 1) * 0.12; g.add(b);
+    });
+    const tab = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.5, 0.06, 2, 0.02), mRed()); tab.position.set(0.5, 0.45, 0.66); g.add(tab);
+    g.rotation.set(0.45, -0.6, 0);
+    return { obj: g, dist: 4.2 };
+  },
+  appicon() {
+    const g = new THREE.Group();
+    const p = plate(1.25, 0.32, true); p.rotation.set(-0.3, -0.5, 0.1); g.add(p);
+    return { obj: g, dist: 3.6, bg: true };
+  }
+};
+
+window.renderIcon = async (name, size) => {
+  const { obj, dist, bg } = builders[name]();
+  const scene = new THREE.Scene();
+  scene.environment = envTex;
+  if (bg) {
+    // black radial backdrop for app icon
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const x = c.getContext('2d');
+    const grd = x.createRadialGradient(256, 200, 20, 256, 256, 380);
+    grd.addColorStop(0, '#1c1c1e'); grd.addColorStop(1, '#030303');
+    x.fillStyle = grd; x.fillRect(0, 0, 512, 512);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    scene.background = t;
+  }
+  const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(3, 4, 5); scene.add(key);
+  const rim = new THREE.DirectionalLight(0xffffff, 1.2); rim.position.set(-4, 2, -3); scene.add(rim);
+  scene.add(obj);
+  // auto-fit: centre the object and pull the camera back until its bounding sphere fits with padding
+  const box = new THREE.Box3().setFromObject(obj);
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  obj.position.sub(sphere.center);
+  const fov = 30;
+  const pad = bg ? 0.74 : 1.08;
+  const fit = (sphere.radius * pad) / Math.sin(THREE.MathUtils.degToRad(fov / 2));
+  const cam = new THREE.PerspectiveCamera(fov, 1, 0.1, 100);
+  cam.position.set(0, 0, fit);
+  cam.lookAt(0, 0, 0);
+  renderer.setPixelRatio(1);
+  renderer.setSize(size, size, false);
+  renderer.setClearColor(0x000000, 0);
+  renderer.render(scene, cam);
+  return renderer.domElement.toDataURL('image/png');
+};
+window.iconNames = Object.keys(builders);
+window.ready = true;
+</script>
+</body>
+</html>
